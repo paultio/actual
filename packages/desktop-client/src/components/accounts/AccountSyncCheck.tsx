@@ -49,8 +49,18 @@ function useErrorMessage() {
       case 'RATE_LIMIT_EXCEEDED':
         return t('Rate limit exceeded for this item. Please try again later.');
 
+      case 'GOCARDLESS_NOT_CONFIGURED':
+        return t(
+          'Your GoCardless credentials are missing. Please re-enter them to restore bank sync.',
+        );
+
       case 'TIMED_OUT':
         return t('The request timed out. Please try again later.');
+
+      case 'SERVER_DOWN':
+        return t(
+          'SimpleFIN could not be reached or is down for maintenance. Please try again later.',
+        );
 
       case 'INVALID_ACCESS_TOKEN':
         return t(
@@ -139,6 +149,22 @@ export function AccountSyncCheck() {
     [unlinkAccount],
   );
 
+  const onConfigureGoCardless = useCallback(() => {
+    setOpen(false);
+    dispatch(
+      pushModal({
+        modal: {
+          name: 'gocardless-init',
+          options: {
+            onSuccess: () => {
+              // credentials updated
+            },
+          },
+        },
+      }),
+    );
+  }, [dispatch]);
+
   if (!id) {
     return null;
   }
@@ -159,6 +185,7 @@ export function AccountSyncCheck() {
     type === 'INVALID_ACCESS_TOKEN';
   const canReauthorize =
     account.account_sync_source !== 'lhv' || isAdmin || isFileOwner;
+  const isGoCardlessNotConfigured = type === 'GOCARDLESS_NOT_CONFIGURED';
 
   return (
     <View>
@@ -211,6 +238,20 @@ export function AccountSyncCheck() {
                 style={{ marginLeft: 5 }}
               >
                 <Trans>Reauthorize</Trans>
+              </Button>
+            </>
+          ) : isGoCardlessNotConfigured && isAdmin ? (
+            <>
+              <Button onPress={() => unlink(account)}>
+                <Trans>Unlink</Trans>
+              </Button>
+              <Button
+                variant="primary"
+                autoFocus
+                onPress={onConfigureGoCardless}
+                style={{ marginLeft: 5 }}
+              >
+                <Trans>Configure</Trans>
               </Button>
             </>
           ) : (

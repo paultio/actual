@@ -44,6 +44,7 @@ import type { SavedFilter } from '#components/filters/SavedFilterMenuButton';
 import { NotesButton } from '#components/NotesButton';
 import { SelectedTransactionsButton } from '#components/transactions/SelectedTransactionsButton';
 import { useDateFormat } from '#hooks/useDateFormat';
+import { useFeatureFlag } from '#hooks/useFeatureFlag';
 import { useLocale } from '#hooks/useLocale';
 import { useLocalPref } from '#hooks/useLocalPref';
 import { useSplitsExpanded } from '#hooks/useSplitsExpanded';
@@ -70,7 +71,7 @@ type AccountHeaderProps = {
   showExtraBalances: boolean;
   showReconciled: boolean;
   showEmptyMessage: boolean;
-  balanceQuery: ComponentProps<typeof ReconcilingMessage>['balanceQuery'];
+  balanceQuery: ComponentProps<typeof Balances>['balanceQuery'];
   reconcileAmount?: number | null;
   isFiltered: boolean;
   filteredAmount?: number | null;
@@ -84,6 +85,7 @@ type AccountHeaderProps = {
     typeof SelectedTransactionsButton
   >['onShow'];
   onDoneReconciling: ComponentProps<typeof ReconcilingMessage>['onDone'];
+  onExitReconciling: ComponentProps<typeof ReconcilingMessage>['onExit'];
   onCreateReconciliationTransaction: ComponentProps<
     typeof ReconcilingMessage
   >['onCreateTransaction'];
@@ -154,6 +156,7 @@ export function AccountHeader({
   onAddTransaction,
   onShowTransactions,
   onDoneReconciling,
+  onExitReconciling,
   onCreateReconciliationTransaction,
   onToggleExtraBalances,
   onSaveName,
@@ -544,6 +547,12 @@ export function AccountHeader({
                             : t('Show balance chart'),
                         },
                         {
+                          name: 'toggle-reconciled',
+                          text: showReconciled
+                            ? t('Hide reconciled transactions')
+                            : t('Show reconciled transactions'),
+                        },
+                        {
                           name: 'manage-columns',
                           text: t('Manage table columns'),
                         },
@@ -569,11 +578,12 @@ export function AccountHeader({
           />
         )}
       </View>
-      {reconcileAmount != null && (
+      {reconcileAmount != null && account && (
         <ReconcilingMessage
           targetBalance={reconcileAmount}
-          balanceQuery={balanceQuery}
+          accountId={account.id}
           onDone={onDoneReconciling}
+          onExit={onExitReconciling}
           onCreateTransaction={onCreateReconciliationTransaction}
         />
       )}
@@ -732,7 +742,8 @@ type AccountMenuProps = {
       | 'remove-sorting'
       | 'toggle-reconciled'
       | 'toggle-net-worth-chart'
-      | 'manage-columns',
+      | 'manage-columns'
+      | 'account-group',
   ) => void;
 };
 
@@ -746,6 +757,7 @@ function AccountMenu({
 }: AccountMenuProps) {
   const { t } = useTranslation();
   const syncServerStatus = useSyncServerStatus();
+  const newSidebarUIEnabled = useFeatureFlag('newSidebarUI');
 
   return (
     <Menu
@@ -772,6 +784,14 @@ function AccountMenu({
           name: 'manage-columns',
           text: t('Manage table columns'),
         },
+        ...(newSidebarUIEnabled
+          ? [
+              {
+                name: 'account-group',
+                text: t('Set account group'),
+              } as const,
+            ]
+          : []),
         {
           name: 'toggle-reconciled',
           text: showReconciled
