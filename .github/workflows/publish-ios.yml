@@ -46,6 +46,7 @@ permissions:
 
 jobs:
   publish-ios:
+    if: false # Disabled - remove this line to re-enable
     runs-on: xcode-27
     environment: release
     # Includes up to 45 minutes waiting for Apple to process the build.
