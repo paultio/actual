@@ -15,7 +15,6 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
-import { isElectron } from '@actual-app/core/shared/environment';
 import * as Platform from '@actual-app/core/shared/platform';
 import type { OpenIdConfig } from '@actual-app/core/types/models';
 
@@ -92,14 +91,14 @@ function PasswordLogin({ setError, dispatch }) {
 // Electron and the native mobile apps sign in with the provider in the system
 // browser, so they need a return URL that lands back in the app instead of the
 // web view's own origin. The mobile apps register the `actualbudget://` scheme
-// (see useMobileOpenIdCallback for the receiving side); `localhost` is the host
+// (see useMobileAppUrlOpen for the receiving side); `localhost` is the host
 // the server accepts for app-local return URLs. Navigating the web view to the
 // provider is what opens the system browser there: Capacitor hands any
 // top-level navigation to an outside host to the OS and keeps the web view on
 // this page. (window.open would be popup-blocked, since the click's user
 // gesture has expired by the time the sign-in request resolves.)
 async function getOpenIdReturnUrl() {
-  if (isElectron()) {
+  if (Platform.isElectron) {
     return window.Actual.startOAuthServer();
   }
   if (Platform.isNativeMobileApp) {
@@ -153,7 +152,7 @@ function OpenIdLogin({ setError }) {
     if (error) {
       setError(error);
     } else {
-      if (isElectron()) {
+      if (Platform.isElectron) {
         window.Actual?.openURLInBrowser(redirectUrl);
       } else {
         window.location.href = redirectUrl;
@@ -365,6 +364,23 @@ export function Login() {
         return t('Unable to contact the server');
       case 'internal-error':
         return t('Internal error');
+      case 'openid-provider-unreachable':
+        return t(
+          'The server could not reach your OpenID provider. Check that the provider is running and that the server can connect to it.',
+        );
+      case 'openid-setup-failed':
+        return t(
+          'The server could not use its OpenID settings. Check the settings and that the OpenID provider is running.',
+        );
+      case 'configuration-error':
+        return t('This configuration is not valid. Please check it again.');
+      case 'openid-not-configured':
+        return t('OpenID is not set up on this server.');
+      case 'Invalid redirect URL': // what servers up to 26.12 answer
+      case 'invalid-return-url':
+        return t(
+          'The address you are using to reach the server does not match the one in its OpenID settings.',
+        );
       default:
         return t(`An unknown error occurred: {{error}}`, { error });
     }

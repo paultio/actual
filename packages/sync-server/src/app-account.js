@@ -13,11 +13,12 @@ import {
   needsBootstrap,
   setServerPrefs,
 } from './account-db';
-import { isValidRedirectUrl, loginWithOpenIdSetup } from './accounts/openid';
+import { loginWithOpenIdSetup } from './accounts/openid';
 import {
   changePassword,
   isValidPassword,
   loginWithPassword,
+  passwordNeedsRehash,
 } from './accounts/password';
 import { errorMiddleware, requestLoggerMiddleware } from './util/middlewares';
 import { validateBudgetSession } from './util/validate-budget-session';
@@ -101,13 +102,6 @@ app.post('/login', authRateLimiter, async (req, res) => {
       break;
     }
     case 'openid': {
-      if (!isValidRedirectUrl(req.body.returnUrl)) {
-        res
-          .status(400)
-          .send({ status: 'error', reason: 'Invalid redirect URL' });
-        return;
-      }
-
       const { error, url } = await loginWithOpenIdSetup(
         req.body.returnUrl,
         req.body.password,
@@ -236,6 +230,10 @@ app.get('/validate', (req, res) => {
         userId: session?.user_id,
         displayName: user?.display_name,
         loginMethod: session?.auth_method,
+        // Logging in with the password again is what upgrades it, so this
+        // only concerns sessions that were opened with it
+        passwordNeedsUpgrade:
+          session.auth_method === 'password' && passwordNeedsRehash(),
         prefs: getServerPrefs(),
       },
     });

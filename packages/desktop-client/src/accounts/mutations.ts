@@ -61,6 +61,8 @@ type CreateAccountPayload = {
   name: string;
   balance: number;
   offBudget: boolean;
+  accountGroupId?: AccountGroupEntity['id'] | null;
+  newAccountGroupName?: AccountGroupEntity['name'];
 };
 
 export function useCreateAccountMutation() {
@@ -69,11 +71,19 @@ export function useCreateAccountMutation() {
   const { t } = useTranslation();
 
   return useMutation({
-    mutationFn: async ({ name, balance, offBudget }: CreateAccountPayload) => {
+    mutationFn: async ({
+      name,
+      balance,
+      offBudget,
+      accountGroupId,
+      newAccountGroupName,
+    }: CreateAccountPayload) => {
       const id = await send('account-create', {
         name,
         balance,
         offBudget,
+        accountGroupId,
+        newAccountGroupName,
       });
       return id;
     },

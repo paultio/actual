@@ -5,6 +5,7 @@ import { fetch } from 'undici';
 import type { RequestInit, Response } from 'undici';
 
 import { BankFactory } from '#app-enablebanking/bank-factory';
+import type { EnableBankingAspsp as BankIdentity } from '#app-enablebanking/banks/bank.interface';
 import {
   EnableBankingError,
   handleEnableBankingError,
@@ -84,7 +85,7 @@ export type BankSyncTransaction = EnableBankingTransaction & {
   booked: boolean;
 };
 
-type BankSyncBalance = {
+export type BankSyncBalance = {
   balanceAmount: { amount: number; currency: string };
   balanceType: string;
   referenceDate?: string;
@@ -323,6 +324,35 @@ export function normalizeBalance(bal: EnableBankingBalance): BankSyncBalance {
   };
 }
 
+// Preserve the available-balance preference, but do not use an opening balance
+// when the bank also reports a more recent booked balance.
+export function getPreferredBalance(
+  balances: BankSyncBalance[],
+  aspsp?: BankIdentity,
+): BankSyncBalance | undefined {
+  const availableBalance = balances.find(b => b.balanceType === 'CLAV');
+  if (availableBalance) {
+    return availableBalance;
+  }
+
+  const bookedBalances = balances
+    .filter(b => b.balanceType === 'CLBD' || b.balanceType === 'ITBD')
+    .sort((a, b) => {
+      const dateOrder = (b.referenceDate ?? '').localeCompare(
+        a.referenceDate ?? '',
+      );
+      if (dateOrder !== 0) {
+        return dateOrder;
+      }
+      // An interim balance can include bookings after the closing balance.
+      return (
+        Number(b.balanceType === 'ITBD') - Number(a.balanceType === 'ITBD')
+      );
+    });
+
+  return bookedBalances[0] ?? BankFactory(aspsp).getFallbackBalance(balances);
+}
+
 export function normalizeAccount(
   account: EnableBankingSessionAccount,
   aspsp?: { name?: string },
@@ -438,7 +468,10 @@ export const enableBankingService = {
     dateTo: string,
     continuationKey?: string,
     psuHeaders?: PsuHeaders,
-    { bookedOnly = false }: { bookedOnly?: boolean } = {},
+    {
+      bookedOnly = false,
+      longestPeriod = false,
+    }: { bookedOnly?: boolean; longestPeriod?: boolean } = {},
   ): Promise<{
     transactions: EnableBankingTransaction[];
     continuation_key?: string;
@@ -448,6 +481,11 @@ export const enableBankingService = {
     // is the only way to keep those out.
     if (bookedOnly) {
       path += '&transaction_status=BOOK';
+    }
+    // Returns whatever part of the period the bank allows instead of failing
+    // with WRONG_TRANSACTIONS_PERIOD.
+    if (longestPeriod) {
+      path += '&strategy=longest';
     }
     if (continuationKey) {
       path += `&continuation_key=${encodeURIComponent(continuationKey)}`;
@@ -465,33 +503,65 @@ export const enableBankingService = {
     psuHeaders?: PsuHeaders,
     options: { bookedOnly?: boolean } = {},
   ): Promise<EnableBankingTransaction[]> {
-    const allTransactions: EnableBankingTransaction[] = [];
-    let continuationKey: string | undefined;
-    const maxIterations = 100;
-    let iteration = 0;
-
-    do {
-      const result = await enableBankingService.getTransactions(
+    try {
+      return await fetchTransactionPages(
         accountUid,
         dateFrom,
         dateTo,
-        continuationKey,
         psuHeaders,
         options,
       );
-
+    } catch (error) {
+      // Many banks only serve the last 90 days once the login is over an hour
+      // old, and where exactly that limit falls differs per bank. Asking for a
+      // day too many must not fail the whole sync.
       if (
-        result.continuation_key &&
-        result.continuation_key === continuationKey
+        !(error instanceof EnableBankingError) ||
+        error.error_code !== 'WRONG_TRANSACTIONS_PERIOD'
       ) {
-        break;
+        throw error;
       }
-
-      allTransactions.push(...result.transactions);
-      continuationKey = result.continuation_key;
-      iteration++;
-    } while (continuationKey && iteration < maxIterations);
-
-    return allTransactions;
+      return fetchTransactionPages(accountUid, dateFrom, dateTo, psuHeaders, {
+        ...options,
+        longestPeriod: true,
+      });
+    }
   },
 };
+
+async function fetchTransactionPages(
+  accountUid: string,
+  dateFrom: string,
+  dateTo: string,
+  psuHeaders: PsuHeaders | undefined,
+  options: { bookedOnly?: boolean; longestPeriod?: boolean },
+): Promise<EnableBankingTransaction[]> {
+  const allTransactions: EnableBankingTransaction[] = [];
+  let continuationKey: string | undefined;
+  const maxIterations = 100;
+  let iteration = 0;
+
+  do {
+    const result = await enableBankingService.getTransactions(
+      accountUid,
+      dateFrom,
+      dateTo,
+      continuationKey,
+      psuHeaders,
+      options,
+    );
+
+    if (
+      result.continuation_key &&
+      result.continuation_key === continuationKey
+    ) {
+      break;
+    }
+
+    allTransactions.push(...result.transactions);
+    continuationKey = result.continuation_key;
+    iteration++;
+  } while (continuationKey && iteration < maxIterations);
+
+  return allTransactions;
+}
